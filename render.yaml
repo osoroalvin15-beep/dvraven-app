@@ -12,9 +12,5 @@ services:
       # NEXT_PUBLIC_* values are baked in at build time: set them BEFORE the first deploy.
       - key: NEXT_PUBLIC_APP_ID
         sync: false
-      - key: NEXT_PUBLIC_WS_URL
-        value: wss://ws.derivws.com/websockets/v3
-      - key: NEXT_PUBLIC_OAUTH_URL
-        value: https://oauth.deriv.com/oauth2/authorize
       - key: NEXT_PUBLIC_APP_NAME
         value: DvRaven

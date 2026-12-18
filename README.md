@@ -10,13 +10,14 @@ cp .env.example .env.local   # set NEXT_PUBLIC_APP_ID
 npm run dev                  # http://localhost:3000
 ```
 
-Without your own App ID the app falls back to the provider's public test app ID (`1089`), enough to see live charts. To trade you need your own registered App ID.
+Without an App ID you can still view live charts from the public feed; logging in and trading need your registered App ID.
 
-### Provider setup (Deriv)
+### Provider setup (Deriv, new developer platform)
 
-1. Register an app at https://api.deriv.com and note the **App ID**.
-2. Set the OAuth redirect URL to `https://YOUR_DOMAIN/api/auth/callback` (for local dev: `http://localhost:3000/api/auth/callback`).
-3. Set your commission markup on the app registration page; it is applied server-side by the provider to contracts bought through your App ID.
+1. Register an OAuth2 app at https://developers.deriv.com and note the **App ID** (`client_id`).
+2. Set the redirect URL to `https://YOUR_DOMAIN/api/auth/callback` (local dev: `http://localhost:3000/api/auth/callback`). It must match exactly.
+3. Enable the `trade` scope on the app.
+4. Set your commission markup on the app registration page; it is applied by the provider to contracts bought through your App ID.
 
 ## How it works
 
@@ -29,9 +30,9 @@ Without your own App ID the app falls back to the provider's public test app ID 
 | Global state | `src/store/useTradingStore.ts` |
 | OAuth redirect handler | `src/app/api/auth/callback/route.ts` |
 
-Flow: connect → `authorize` → `balance` + `proposal_open_contract` subscriptions → `ticks_history` (60s candles) + `ticks` → `proposal` per side → `buy` with the proposal `id` and `ask_price`.
+Flow: Authorization Code + PKCE login at `auth.deriv.com` → `/api/auth/callback` → `/auth/callback` page → `POST /api/auth/token` (server exchanges the code, stores the access token in an **httpOnly cookie**) → `GET /api/auth/accounts` → `POST /api/auth/otp` returns a single-use WebSocket URL for the chosen account → `balance`, `proposal_open_contract`, `ticks_history` + `ticks`, `proposal` per side, `buy`. Logged-out visitors get read-only charts from the public feed.
 
-**Token handling:** the callback forwards `acctN/tokenN/curN` to `/trade` in the URL fragment, the client stores them in `localStorage` and immediately clears the address bar. Treat these as sensitive: do not add third-party scripts, and consider an httpOnly-cookie session if you extend this.
+**Token handling:** the access token never reaches browser JavaScript. OTP URLs are valid ~120 seconds and single use, so a fresh one is fetched on every reconnect.
 
 ## Android (Capacitor)
 

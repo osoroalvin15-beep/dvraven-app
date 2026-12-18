@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { FALLBACK_SYMBOLS, SymbolDef } from "@/lib/apiConfig";
 
 export interface Tick {
   time: number; // epoch seconds
@@ -15,9 +16,9 @@ export interface Candle {
 
 export interface Account {
   loginid: string;
-  token: string;
   currency: string;
   isVirtual: boolean;
+  balance?: number | null;
 }
 
 export interface OpenContract {
@@ -40,6 +41,14 @@ export type ConnectionStatus = "connecting" | "open" | "closed";
 interface TradingState {
   status: ConnectionStatus;
   setStatus: (s: ConnectionStatus) => void;
+
+  /** Account id the open socket is authenticated as (null = public, read-only). */
+  connectedAs: string | null;
+  setConnectedAs: (id: string | null) => void;
+  authChecked: boolean;
+  setAuthChecked: (v: boolean) => void;
+  symbols: SymbolDef[];
+  setSymbols: (s: SymbolDef[]) => void;
 
   accounts: Account[];
   activeLoginid: string | null;
@@ -68,6 +77,13 @@ interface TradingState {
 export const useTradingStore = create<TradingState>((set) => ({
   status: "closed",
   setStatus: (status) => set({ status }),
+
+  connectedAs: null,
+  setConnectedAs: (connectedAs) => set({ connectedAs }),
+  authChecked: false,
+  setAuthChecked: (authChecked) => set({ authChecked }),
+  symbols: FALLBACK_SYMBOLS,
+  setSymbols: (symbols) => set({ symbols }),
 
   accounts: [],
   activeLoginid: null,

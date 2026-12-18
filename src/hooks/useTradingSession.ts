@@ -1,87 +1,98 @@
 "use client";
 
 import { useEffect } from "react";
-import { socket, useWebSocket } from "./useWebSocket";
+import { socket } from "./useWebSocket";
 import { Account, useTradingStore } from "@/store/useTradingStore";
+import { SymbolDef } from "@/lib/apiConfig";
 
-const STORAGE_KEY = "dvraven.accounts";
 const ACTIVE_KEY = "dvraven.active";
 const CANDLE_SECONDS = 60;
 
-export function loadStoredAccounts(): Account[] {
+export async function logout() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-  } catch {
-    return [];
-  }
-}
-
-export function storeAccounts(accounts: Account[], active?: string) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(accounts));
-    if (active) localStorage.setItem(ACTIVE_KEY, active);
+    await fetch("/api/auth/logout", { method: "POST" });
   } catch {}
-}
-
-export function clearSession() {
   try {
-    localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(ACTIVE_KEY);
   } catch {}
+  useTradingStore.setState({ accounts: [], activeLoginid: null, balance: null, contracts: [] });
+  socket.setTarget(null);
+}
+
+export function selectAccount(loginid: string) {
+  try {
+    localStorage.setItem(ACTIVE_KEY, loginid);
+  } catch {}
+  useTradingStore.getState().setActive(loginid);
+}
+
+function parseSymbols(list: any[]): SymbolDef[] {
+  return list
+    .filter((s) => !s.is_trading_suspended)
+    .map((s) => {
+      const id = String(s.underlying_symbol ?? s.symbol ?? "");
+      return {
+        symbol: id,
+        name: String(s.underlying_symbol_name ?? s.display_name ?? id),
+        group: String(s.market_display_name ?? s.market ?? "Other"),
+      };
+    })
+    .filter((s) => s.symbol);
 }
 
 /**
- * Wires the whole trading session: connection, authorize, balance stream,
- * tick + candle stream for the selected symbol, and contract updates.
+ * Wires the whole trading session: login check, connection (public or per-account OTP),
+ * symbols, balance, tick + candle stream and contract updates.
  */
 export function useTradingSession() {
-  useWebSocket();
   const status = useTradingStore((s) => s.status);
   const symbol = useTradingStore((s) => s.symbol);
   const activeLoginid = useTradingStore((s) => s.activeLoginid);
+  const connectedAs = useTradingStore((s) => s.connectedAs);
+  const authChecked = useTradingStore((s) => s.authChecked);
 
-  // Restore accounts from storage once.
+  // 1) Who is logged in? (token lives in an httpOnly cookie; the server tells us the accounts.)
   useEffect(() => {
-    const accounts = loadStoredAccounts();
-    if (!accounts.length) return;
-    const saved = localStorage.getItem(ACTIVE_KEY);
-    const active = accounts.find((a) => a.loginid === saved) ?? accounts.find((a) => a.isVirtual) ?? accounts[0];
-    useTradingStore.getState().setAccounts(accounts);
-    useTradingStore.getState().setActive(active.loginid);
-  }, []);
-
-  // Authorize whenever the connection opens or the active account changes.
-  useEffect(() => {
-    if (status !== "open" || !activeLoginid) return;
-    const { accounts, setBalance } = useTradingStore.getState();
-    const acct = accounts.find((a) => a.loginid === activeLoginid);
-    if (!acct) return;
     let cancelled = false;
-    socket
-      .send({ authorize: acct.token })
-      .then(() => {
-        if (cancelled) return;
-        try {
-          localStorage.setItem(ACTIVE_KEY, acct.loginid);
-        } catch {}
-        socket.fire({ forget_all: "balance" });
-        socket.fire({ balance: 1, subscribe: 1 });
-        socket.fire({ proposal_open_contract: 1, subscribe: 1 });
-        setBalance(0, acct.currency);
-      })
-      .catch(() => {
-        // Invalid / revoked token: drop this account.
-        const rest = useTradingStore.getState().accounts.filter((a) => a.loginid !== acct.loginid);
-        storeAccounts(rest);
-        useTradingStore.getState().setAccounts(rest);
-        useTradingStore.setState({ activeLoginid: rest[0]?.loginid ?? null });
-      });
+    (async () => {
+      try {
+        const r = await fetch("/api/auth/accounts", { cache: "no-store" });
+        if (r.ok) {
+          const { accounts } = (await r.json()) as { accounts: Account[] };
+          if (!cancelled && accounts.length) {
+            const saved = localStorage.getItem(ACTIVE_KEY);
+            const active = accounts.find((a) => a.loginid === saved) ?? accounts.find((a) => a.isVirtual) ?? accounts[0];
+            useTradingStore.getState().setAccounts(accounts);
+            useTradingStore.getState().setActive(active.loginid);
+            if (active.balance != null) useTradingStore.getState().setBalance(active.balance, active.currency);
+          }
+        }
+      } catch {}
+      if (!cancelled) useTradingStore.getState().setAuthChecked(true);
+    })();
     return () => {
       cancelled = true;
     };
-  }, [status, activeLoginid]);
+  }, []);
 
-  // Global message router.
+  // 2) Connect as the active account (or to the public feed when logged out).
+  useEffect(() => {
+    if (!authChecked) return;
+    socket.setTarget(activeLoginid);
+    socket.connect();
+    return () => socket.disconnect();
+  }, [authChecked, activeLoginid]);
+
+  // 3) Account streams, only once the open socket belongs to the active account.
+  useEffect(() => {
+    if (status !== "open" || !activeLoginid || connectedAs !== activeLoginid) return;
+    const acct = useTradingStore.getState().accounts.find((a) => a.loginid === activeLoginid);
+    if (acct) useTradingStore.getState().setBalance(acct.balance ?? 0, acct.currency);
+    socket.fire({ balance: 1, subscribe: 1 });
+    socket.fire({ proposal_open_contract: 1, subscribe: 1 });
+  }, [status, activeLoginid, connectedAs]);
+
+  // 4) Global message router.
   useEffect(() => {
     return socket.subscribe((msg) => {
       const st = useTradingStore.getState();
@@ -90,7 +101,8 @@ export function useTradingSession() {
           if (msg.balance) st.setBalance(Number(msg.balance.balance), msg.balance.currency);
           break;
         case "tick": {
-          if (msg.tick?.symbol !== st.symbol) break;
+          const sym = msg.tick?.symbol ?? msg.tick?.underlying_symbol;
+          if (sym !== st.symbol) break;
           const time = msg.tick.epoch as number;
           const price = Number(msg.tick.quote);
           st.pushTick({ time, price });
@@ -114,7 +126,7 @@ export function useTradingSession() {
           const sold = !!c.is_sold;
           st.upsertContract({
             contract_id: c.contract_id,
-            symbol: c.underlying,
+            symbol: c.underlying ?? c.underlying_symbol,
             contract_type: c.contract_type,
             buy_price: Number(c.buy_price),
             payout: Number(c.payout ?? 0),
@@ -132,13 +144,35 @@ export function useTradingSession() {
     });
   }, []);
 
-  // Subscribe to history + live ticks for the selected symbol.
+  // 5) Discover tradable symbols from the provider; keep the fallback list on failure.
+  useEffect(() => {
+    if (status !== "open") return;
+    let cancelled = false;
+    socket
+      .send({ active_symbols: "brief" })
+      .then((res) => {
+        if (cancelled) return;
+        const list = parseSymbols(res.active_symbols ?? []);
+        if (!list.length) return;
+        const st = useTradingStore.getState();
+        st.setSymbols(list);
+        if (!list.some((s) => s.symbol === st.symbol)) {
+          const preferred = list.find((s) => /volatility 100/i.test(s.name)) ?? list[0];
+          st.setSymbol(preferred.symbol);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [status, connectedAs]);
+
+  // 6) History + live ticks for the selected symbol.
   useEffect(() => {
     if (status !== "open") return;
     let cancelled = false;
     let subId: string | null = null;
-    const st = useTradingStore.getState();
-    st.resetMarket();
+    useTradingStore.getState().resetMarket();
 
     (async () => {
       try {
@@ -165,7 +199,7 @@ export function useTradingSession() {
         subId = sub.subscription?.id ?? null;
         if (cancelled && subId) socket.fire({ forget: subId });
       } catch {
-        /* surfaced via connection status; reconnect will retry */
+        /* reconnect logic will retry */
       }
     })();
 
@@ -173,5 +207,5 @@ export function useTradingSession() {
       cancelled = true;
       if (subId) socket.fire({ forget: subId });
     };
-  }, [status, symbol]);
+  }, [status, symbol, connectedAs]);
 }

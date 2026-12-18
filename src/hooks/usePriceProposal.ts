@@ -26,12 +26,13 @@ export function usePriceProposal({ side, stake, duration, durationUnit }: Params
   const currency = useTradingStore((s) => s.currency);
   const status = useTradingStore((s) => s.status);
   const activeLoginid = useTradingStore((s) => s.activeLoginid);
+  const connectedAs = useTradingStore((s) => s.connectedAs);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [error, setError] = useState<string | null>(null);
   const subId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (status !== "open" || !activeLoginid || !(stake > 0) || !(duration > 0)) {
+    if (status !== "open" || !activeLoginid || connectedAs !== activeLoginid || !(stake > 0) || !(duration > 0)) {
       setProposal(null);
       return;
     }
@@ -40,7 +41,7 @@ export function usePriceProposal({ side, stake, duration, durationUnit }: Params
 
     const off = socket.subscribe((msg) => {
       if (msg.msg_type !== "proposal" || !msg.proposal) return;
-      if (msg.echo_req?.symbol !== symbol || msg.echo_req?.contract_type !== side) return;
+      if ((msg.echo_req?.underlying_symbol ?? msg.echo_req?.symbol) !== symbol || msg.echo_req?.contract_type !== side) return;
       if (cancelled) return;
       subId.current = msg.subscription?.id ?? subId.current;
       const p = msg.proposal;
@@ -64,7 +65,7 @@ export function usePriceProposal({ side, stake, duration, durationUnit }: Params
           currency,
           duration,
           duration_unit: durationUnit,
-          symbol,
+          underlying_symbol: symbol,
         })
         .catch((e) => !cancelled && (setProposal(null), setError(e?.message ?? "Price unavailable")));
     }, 250); // debounce input changes
@@ -76,7 +77,7 @@ export function usePriceProposal({ side, stake, duration, durationUnit }: Params
       if (subId.current) socket.fire({ forget: subId.current });
       subId.current = null;
     };
-  }, [symbol, side, stake, duration, durationUnit, currency, status, activeLoginid]);
+  }, [symbol, side, stake, duration, durationUnit, currency, status, activeLoginid, connectedAs]);
 
   return { proposal, error };
 }

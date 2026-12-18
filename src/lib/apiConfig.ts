@@ -1,23 +1,25 @@
 export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "DvRaven";
-export const APP_ID = process.env.NEXT_PUBLIC_APP_ID || "1089"; // 1089 = Deriv public demo app id
-export const WS_BASE =
-  process.env.NEXT_PUBLIC_WS_URL || "wss://ws.derivws.com/websockets/v3";
-export const OAUTH_URL =
-  process.env.NEXT_PUBLIC_OAUTH_URL || "https://oauth.deriv.com/oauth2/authorize";
 
-export const WS_URL = `${WS_BASE}?app_id=${APP_ID}`;
+/** OAuth2 client_id of your app registered on developers.deriv.com */
+export const APP_ID = process.env.NEXT_PUBLIC_APP_ID || "";
 
-export function oauthLoginUrl(): string {
-  return `${OAUTH_URL}?app_id=${APP_ID}&l=EN&brand=deriv`;
-}
+export const OAUTH_URL = process.env.NEXT_PUBLIC_OAUTH_URL || "https://auth.deriv.com/oauth2/auth";
+export const TOKEN_URL = process.env.TOKEN_URL || "https://auth.deriv.com/oauth2/token";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "https://api.derivws.com";
+export const PUBLIC_WS_URL =
+  process.env.NEXT_PUBLIC_PUBLIC_WS_URL || "wss://api.derivws.com/trading/v1/options/ws/public";
+export const OAUTH_SCOPE = process.env.NEXT_PUBLIC_OAUTH_SCOPE || "trade";
+
+export const REDIRECT_PATH = "/api/auth/callback";
 
 export interface SymbolDef {
   symbol: string;
   name: string;
-  group: "Synthetic" | "Forex" | "Crypto" | "Commodities";
+  group: string;
 }
 
-export const SYMBOLS: SymbolDef[] = [
+/** Fallback list, replaced at runtime by the provider's active_symbols when available. */
+export const FALLBACK_SYMBOLS: SymbolDef[] = [
   { symbol: "R_10", name: "Volatility 10 Index", group: "Synthetic" },
   { symbol: "R_25", name: "Volatility 25 Index", group: "Synthetic" },
   { symbol: "R_50", name: "Volatility 50 Index", group: "Synthetic" },
@@ -43,8 +45,3 @@ export const DURATION_UNITS: DurationUnit[] = [
 ];
 
 export type ContractSide = "CALL" | "PUT";
-
-/** Commission markup (percent) applied to contracts bought through this APP_ID. */
-export const APP_MARKUP_PERCENTAGE = Number(
-  process.env.NEXT_PUBLIC_APP_MARKUP_PERCENTAGE || 0
-);

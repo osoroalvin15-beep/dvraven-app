@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { APP_NAME, oauthLoginUrl } from "@/lib/apiConfig";
+import { APP_NAME } from "@/lib/apiConfig";
+import LoginButton from "@/components/LoginButton";
 
 const features = [
   ["⚡", "Instant execution", "Live WebSocket pricing and sub-second contract purchase."],
@@ -9,7 +10,6 @@ const features = [
 ];
 
 export default function Home() {
-  const loginUrl = oauthLoginUrl();
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
       <section className="mx-auto flex max-w-3xl flex-col items-center px-5 py-20 text-center">
@@ -21,9 +21,7 @@ export default function Home() {
           charts.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <a href={loginUrl} className="rounded-xl bg-sky-500 px-6 py-3 font-semibold text-white hover:bg-sky-400">
-            Log in / Sign up
-          </a>
+          <LoginButton />
           <Link
             href="/trade"
             className="rounded-xl border border-white/15 px-6 py-3 font-semibold text-white hover:bg-white/5"
